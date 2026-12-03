@@ -9,6 +9,8 @@
  * request is in flight could recurse into another refresh.
  */
 
+import { API_BASE_URL } from "@/platform/api/config";
+
 export const AUTH_EXPIRED_EVENT = "auth:expired";
 export const AUTH_REFRESHED_EVENT = "auth:refreshed";
 
@@ -21,8 +23,6 @@ export interface AuthTokens {
 export type StoredAuth = Partial<AuthTokens> & Record<string, unknown>;
 
 const STORAGE_KEY = "frotnnedn_user";
-
-const API_BASE_URL = "http://localhost:8000";
 
 const REFRESH_URL = `${API_BASE_URL}/api/v1/auth/refresh`;
 

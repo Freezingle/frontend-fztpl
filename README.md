@@ -20,8 +20,11 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-The app expects an API backend at `http://localhost:8000` (set with
-`NEXT_PUBLIC_API_BASE_URL` in `.env.local` if you need a different host).
+The app talks to the deployed backend at `https://backend-fztpl.onrender.com` in
+production, and to `http://localhost:8000` in development. Set
+`NEXT_PUBLIC_API_BASE_URL` to override this (for example in `.env.local`).
+
+The base URL lives in `src/platform/api/config.ts`.
 
 ## Project structure
 

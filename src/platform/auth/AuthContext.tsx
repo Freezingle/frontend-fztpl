@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { useLogin, useRegister } from "@/app/api/hooks";
+import { API_BASE_URL } from "@/platform/api/config";
 import {
   AUTH_EXPIRED_EVENT,
   AUTH_REFRESHED_EVENT,
@@ -55,10 +56,6 @@ interface AuthContextValue {
 interface AuthProviderProps {
   children: ReactNode;
 }
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000"
-).replace(/\/+$/, "");
 
 const ME_URL = `${API_BASE_URL}/api/v1/auth/me`;
 

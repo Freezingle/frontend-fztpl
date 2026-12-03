@@ -1,10 +1,10 @@
 /**
  * Central API client built on openapi-fetch.
  *
- * The backend exposes an OpenAPI spec at http://localhost:8000/openapi.json and
- * all documented endpoints live under /api/v1. Every request path below is
- * relative to that base, so a call to the `list_services` path returns
- * http://localhost:8000/api/v1/services.
+ * The backend exposes an OpenAPI spec at /openapi.json and all documented
+ * endpoints live under /api/v1. Every request path below is relative to that
+ * base, so a call to the `list_services` path resolves to `<base>/api/v1/services`
+ * where `<base>` comes from `API_BASE_URL` (see src/platform/api/config.ts).
  */
 
 import createClient from "openapi-fetch";
@@ -13,16 +13,11 @@ import {
   isTokenExpiring,
   refreshAccessToken,
 } from "@/platform/auth/tokens";
+import { API_BASE_URL } from "@/platform/api/config";
 import type { paths } from "./types";
 
-// The API backend is an internal server URL, NOT a public route, so it must
-// never be switched to a browser-visible origin via an env var. Hardcode it
-// here so every request (login, /auth/me, services, bookings, ...) goes to
-// http://localhost:8000 regardless of what port the Next.js dev server runs on.
-const API_BASE_URL = "http://localhost:8000";
-
 export const apiClient = createClient<paths>({
-  baseUrl: API_BASE_URL.replace(/\/$/, ""),
+  baseUrl: API_BASE_URL,
 });
 
 // Attach the Authorization header on every request that does not already
