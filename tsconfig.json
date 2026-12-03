@@ -1,0 +1,106 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ],
+      "@/api/hooks": [
+        "src/app/api/hooks.ts"
+      ],
+      "@/api/hooks/*": [
+        "src/app/api/*.ts"
+      ],
+      "@/api/client": [
+        "src/app/api/client.ts"
+      ],
+      "@/api/*": [
+        "src/app/api/*"
+      ],
+      "@/api/types": [
+        "src/app/api/types.ts"
+      ],
+      "@/components/ui/Button": [
+        "./src/components/ui/Button.tsx"
+      ],
+      "@/components/ui/Input": [
+        "./src/components/ui/Input.tsx"
+      ],
+      "@/components/ui/Textarea": [
+        "./src/components/ui/Textarea.tsx"
+      ],
+      "@/components/ui/Select": [
+        "./src/components/ui/Select.tsx"
+      ],
+      "@/components/ui/Spinner": [
+        "./src/components/ui/Spinner.tsx"
+      ],
+      "@/components/ui/Alert": [
+        "./src/components/ui/Alert.tsx"
+      ],
+      "@/components/ui/EmptyState": [
+        "./src/components/ui/EmptyState.tsx"
+      ],
+      "@/components/ui/PageShell": [
+        "./src/components/ui/PageShell.tsx"
+      ],
+      "@/components/ui/RequireAuth": [
+        "./src/components/ui/RequireAuth.tsx"
+      ],
+      "@/components/ui/Layout": [
+        "./src/components/ui/Layout.tsx"
+      ],
+      "@/components/ui/ServiceCard": [
+        "./src/components/ui/ServiceCard.tsx"
+      ],
+      "@/components/ui/BookingCard": [
+        "./src/components/ui/BookingCard.tsx"
+      ],
+      "@/components/ui/*": [
+        "./src/components/ui/*"
+      ],
+      "@/contexts/AuthContext": [
+        "./src/platform/auth/AuthContext.tsx"
+      ],
+      "@/platform/api": [
+        "src/app/api/client.ts"
+      ],
+      "@/platform/auth": [
+        "./src/platform/auth/AuthContext.tsx"
+      ]
+    },
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ]
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    "**/*.mts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}
