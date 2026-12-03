@@ -1,20 +1,32 @@
-
 "use client";
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
 import { useLogin, useRegister } from "@/app/api/hooks";
+import {
+  AUTH_EXPIRED_EVENT,
+  AUTH_REFRESHED_EVENT,
+  clearStoredAuth,
+  isTokenExpiring,
+  readStoredAuth,
+  refreshAccessToken,
+  writeStoredAuth,
+  type AuthTokens,
+  type StoredAuth,
+} from "./tokens";
 
 export type Role = "CUSTOMER" | "ADMIN";
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
-export interface AuthUser {
+export interface AuthUserProfile {
   id: string;
   email: string;
   full_name: string | null;
@@ -23,8 +35,9 @@ export interface AuthUser {
   is_superuser: boolean;
   created_at: string;
   updated_at: string;
-  access_token: string;
 }
+
+export interface AuthUser extends AuthUserProfile, AuthTokens {}
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -43,43 +56,68 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
-const STORAGE_KEY = "frotnnedn_user";
-
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
 
 const ME_URL = `${API_BASE_URL}/api/v1/auth/me`;
 
+const DEFAULT_TOKEN_TYPE = "bearer";
+
 // --------------------------------------------------
 // Local storage helpers
 // --------------------------------------------------
 
 function loadUser(): AuthUser | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+  const stored = readStoredAuth();
 
-    if (!raw) return null;
-
-    return JSON.parse(raw) as AuthUser;
-  } catch {
+  if (!stored?.access_token) {
     return null;
   }
+
+  return {
+    ...(stored as unknown as AuthUserProfile),
+    access_token: stored.access_token,
+    // Older sessions predate refresh tokens; keep them loadable, they simply
+    // cannot be refreshed once the access token expires.
+    refresh_token:
+      typeof stored.refresh_token === "string" ? stored.refresh_token : "",
+    token_type:
+      typeof stored.token_type === "string"
+        ? stored.token_type
+        : DEFAULT_TOKEN_TYPE,
+  };
 }
 
 function saveUser(user: AuthUser | null) {
-  if (user) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-  } else {
-    localStorage.removeItem(STORAGE_KEY);
-  }
+  writeStoredAuth(user as StoredAuth | null);
+}
+
+function tokensFromStoredAuth(fallback: AuthTokens): AuthTokens {
+  const stored = readStoredAuth();
+
+  return {
+    access_token: stored?.access_token ?? fallback.access_token,
+    refresh_token: stored?.refresh_token ?? fallback.refresh_token,
+    token_type: stored?.token_type ?? fallback.token_type,
+  };
+}
+
+function toSessionUser(
+  profile: AuthUserProfile,
+  tokens: AuthTokens
+): AuthUser {
+  return {
+    ...profile,
+    ...tokens,
+  };
 }
 
 // --------------------------------------------------
 // Backend /auth/me request
 // --------------------------------------------------
 
-async function fetchCurrentUser(accessToken: string): Promise<AuthUser> {
+async function fetchCurrentUser(accessToken: string): Promise<AuthUserProfile> {
   const response = await fetch(ME_URL, {
     method: "GET",
     headers: {
@@ -95,12 +133,36 @@ async function fetchCurrentUser(accessToken: string): Promise<AuthUser> {
     );
   }
 
-  const data = await response.json();
+  const data = (await response.json()) as AuthUserProfile;
+
+  return data;
+}
+
+/**
+ * Fetch the profile with a valid access token, refreshing first when the
+ * stored token has expired.
+ */
+async function fetchProfileWithFreshToken(
+  tokens: AuthTokens
+): Promise<{ profile: AuthUserProfile; tokens: AuthTokens }> {
+  let accessToken = tokens.access_token;
+
+  if (isTokenExpiring(accessToken)) {
+    const refreshed = await refreshAccessToken();
+
+    if (!refreshed) {
+      throw new Error("Session expired. Please log in again.");
+    }
+
+    accessToken = refreshed;
+  }
+
+  const profile = await fetchCurrentUser(accessToken);
 
   return {
-    ...data,
-    access_token: accessToken,
-  } as AuthUser;
+    profile,
+    tokens: tokensFromStoredAuth({ ...tokens, access_token: accessToken }),
+  };
 }
 
 // --------------------------------------------------
@@ -137,6 +199,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const { login } = useLogin();
   const { register } = useRegister();
 
+  // Keeps the latest session available to event listeners without
+  // re-subscribing on every token change.
+  const userRef = useRef<AuthUser | null>(null);
+
+  const applyUser = useCallback((nextUser: AuthUser | null) => {
+    userRef.current = nextUser;
+    setUser(nextUser);
+    saveUser(nextUser);
+  }, []);
+
   // ------------------------------------------------
   // Restore session on application startup
   // ------------------------------------------------
@@ -147,26 +219,28 @@ export function AuthProvider({ children }: AuthProviderProps) {
     async function restoreSession() {
       const stored = loadUser();
 
-      if (!stored?.access_token) {
-        setStatus("unauthenticated");
+      if (!stored) {
+        if (!cancelled) setStatus("unauthenticated");
         return;
       }
 
       try {
-        const currentUser = await fetchCurrentUser(stored.access_token);
+        const { profile, tokens } = await fetchProfileWithFreshToken({
+          access_token: stored.access_token,
+          refresh_token: stored.refresh_token,
+          token_type: stored.token_type,
+        });
 
         if (cancelled) return;
 
-        setUser(currentUser);
-        saveUser(currentUser);
+        applyUser(toSessionUser(profile, tokens));
         setStatus("authenticated");
       } catch (error) {
         if (cancelled) return;
 
         console.error("Session restoration failed:", error);
 
-        setUser(null);
-        saveUser(null);
+        applyUser(null);
         setStatus("unauthenticated");
       }
     }
@@ -176,7 +250,38 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyUser]);
+
+  // ------------------------------------------------
+  // React to refreshes / expiry happening outside React
+  // (the API client refreshes tokens before sending requests)
+  // ------------------------------------------------
+
+  useEffect(() => {
+    const handleRefreshed = (event: Event) => {
+      const tokens = (event as CustomEvent<AuthTokens>).detail;
+
+      if (!tokens || !userRef.current) return;
+
+      applyUser({
+        ...userRef.current,
+        ...tokens,
+      });
+    };
+
+    const handleExpired = () => {
+      applyUser(null);
+      setStatus("unauthenticated");
+    };
+
+    window.addEventListener(AUTH_REFRESHED_EVENT, handleRefreshed);
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+
+    return () => {
+      window.removeEventListener(AUTH_REFRESHED_EVENT, handleRefreshed);
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    };
+  }, [applyUser]);
 
   // ------------------------------------------------
   // Login
@@ -194,21 +299,23 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return false;
       }
 
-      const accessToken = tokenResult.data.access_token;
+      const tokens: AuthTokens = {
+        access_token: tokenResult.data.access_token,
+        refresh_token: tokenResult.data.refresh_token ?? "",
+        token_type: tokenResult.data.token_type ?? DEFAULT_TOKEN_TYPE,
+      };
 
       // Fetch user profile directly from FastAPI
-      const currentUser = await fetchCurrentUser(accessToken);
+      const profile = await fetchCurrentUser(tokens.access_token);
 
-      setUser(currentUser);
-      saveUser(currentUser);
+      applyUser(toSessionUser(profile, tokens));
       setStatus("authenticated");
 
       return true;
     } catch (error) {
       console.error("Login failed:", error);
 
-      setUser(null);
-      saveUser(null);
+      applyUser(null);
       setStatus("unauthenticated");
 
       return false;
@@ -232,29 +339,30 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return false;
       }
 
-      // Registration does not return an access token.
-      // Login immediately after registration.
+      // Registration does not return tokens, so log in immediately after.
       const tokenResult = await login(email, password);
 
       if (!tokenResult.success || !tokenResult.data?.access_token) {
         return false;
       }
 
-      const accessToken = tokenResult.data.access_token;
+      const tokens: AuthTokens = {
+        access_token: tokenResult.data.access_token,
+        refresh_token: tokenResult.data.refresh_token ?? "",
+        token_type: tokenResult.data.token_type ?? DEFAULT_TOKEN_TYPE,
+      };
 
       // Fetch user profile directly from FastAPI
-      const currentUser = await fetchCurrentUser(accessToken);
+      const profile = await fetchCurrentUser(tokens.access_token);
 
-      setUser(currentUser);
-      saveUser(currentUser);
+      applyUser(toSessionUser(profile, tokens));
       setStatus("authenticated");
 
       return true;
     } catch (error) {
       console.error("Registration failed:", error);
 
-      setUser(null);
-      saveUser(null);
+      applyUser(null);
       setStatus("unauthenticated");
 
       return false;
@@ -266,8 +374,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // ------------------------------------------------
 
   const logout = () => {
-    setUser(null);
-    saveUser(null);
+    applyUser(null);
+    clearStoredAuth();
     setStatus("unauthenticated");
   };
 
@@ -278,25 +386,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const reloadUser = () => {
     const stored = loadUser();
 
-    if (!stored?.access_token) {
-      setUser(null);
+    if (!stored) {
+      applyUser(null);
       setStatus("unauthenticated");
       return;
     }
 
     setStatus("loading");
 
-    fetchCurrentUser(stored.access_token)
-      .then((currentUser) => {
-        setUser(currentUser);
-        saveUser(currentUser);
+    fetchProfileWithFreshToken({
+      access_token: stored.access_token,
+      refresh_token: stored.refresh_token,
+      token_type: stored.token_type,
+    })
+      .then(({ profile, tokens }) => {
+        applyUser(toSessionUser(profile, tokens));
         setStatus("authenticated");
       })
       .catch((error) => {
         console.error("Failed to reload user:", error);
 
-        setUser(null);
-        saveUser(null);
+        applyUser(null);
         setStatus("unauthenticated");
       });
   };

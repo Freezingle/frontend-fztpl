@@ -8,44 +8,9 @@ import type { components } from "./types";
 export type ServiceRead_ = components["schemas"]["ServiceRead"];
 export type BookingRead_ = components["schemas"]["BookingRead"];
 export type UserRead_ = components["schemas"]["UserRead"];
+export type TokenResponse_ = components["schemas"]["TokenResponse"];
 
 export type ApiStatus = "idle" | "loading" | "success" | "error";
-
-// --------------------------------------------------
-// Authentication
-// --------------------------------------------------
-
-const STORAGE_KEY = "frotnnedn_user";
-
-/**
- * Get the JWT from localStorage and attach it as a Bearer token.
- */
-function getAuthHeaders(): Record<string, string> {
-  if (typeof window === "undefined") {
-    return {};
-  }
-
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-
-    if (!raw) {
-      return {};
-    }
-
-    const user = JSON.parse(raw);
-    const token = user?.access_token;
-
-    if (!token || typeof token !== "string") {
-      return {};
-    }
-
-    return {
-      Authorization: `Bearer ${token}`,
-    };
-  } catch {
-    return {};
-  }
-}
 
 // --------------------------------------------------
 // Shared API state
@@ -299,7 +264,6 @@ export function useCreateService() {
       try {
         const res = await apiClient.POST("/api/v1/services/", {
           body: input,
-          headers: getAuthHeaders(),
         });
 
         if (res.error) {
@@ -366,7 +330,6 @@ export function useDeleteService() {
                 service_id: serviceId,
               },
             },
-            headers: getAuthHeaders(),
           }
         );
 
@@ -441,7 +404,6 @@ export function useUpdateService() {
               },
             },
             body: input,
-            headers: getAuthHeaders(),
           }
         );
 
@@ -507,7 +469,6 @@ export function useListBookings() {
     try {
       const res = await apiClient.GET("/api/v1/bookings/", {
         params: {},
-        headers: getAuthHeaders(),
       });
 
       if (res.error) {
@@ -557,7 +518,6 @@ export function useCreateBooking() {
       try {
         const res = await apiClient.POST("/api/v1/bookings/", {
           body: input,
-          headers: getAuthHeaders(),
         });
 
         if (res.error) {
@@ -625,7 +585,6 @@ export function useCancelBooking() {
                 booking_id: bookingId,
               },
             },
-            headers: getAuthHeaders(),
           }
         );
 
@@ -687,7 +646,6 @@ export function useGetMyBookings() {
     try {
       const res = await apiClient.GET("/api/v1/bookings/me", {
         params: {},
-        headers: getAuthHeaders(),
       });
 
       if (res.error) {
@@ -750,7 +708,6 @@ export function useUpdateBookingStatus() {
             body: {
               status,
             },
-            headers: getAuthHeaders(),
           }
         );
 
@@ -837,10 +794,7 @@ export function useLogin() {
 
         return {
           success: true,
-          data: res.data as {
-            access_token: string;
-            token_type: string;
-          },
+          data: res.data as TokenResponse_,
         } as const;
       } catch (err: unknown) {
         setError(getErrorMessage(err));
@@ -856,10 +810,7 @@ export function useLogin() {
   );
 
   return {
-    data: data as {
-      access_token: string;
-      token_type: string;
-    } | null,
+    data: data as TokenResponse_ | null,
     error,
     status,
     login,
@@ -955,7 +906,6 @@ export function useMe() {
     try {
       const res = await apiClient.GET("/api/v1/auth/me", {
         params: {},
-        headers: getAuthHeaders(),
       });
 
       if (res.error) {
