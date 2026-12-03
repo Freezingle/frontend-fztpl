@@ -1,10 +1,8 @@
-import type { NextConfig } from "next";
-
+import type { NextConfig } from 'next'
+ 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  src: "src/pages",
-  partialPrefetching: true,
-};
-
-export default nextConfig;
+  // Other valid configurations can go here
+  // e.g., images: { remotePatterns: [...] }
+}
+ 
+export default nextConfig
