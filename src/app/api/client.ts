@@ -25,10 +25,9 @@ export const apiClient = createClient<paths>({
 // PUT, PATCH, DELETE), so this covers listing services, creating a service or
 // booking, logging in, registering, and fetching the current user.
 //
-// We write the token into the *request options* (`params.header`), which is
-// merged into the outgoing request by openapi-fetch. We do NOT mutate the
-// Request's own `headers` object, because undici refuses to forward the
-// `Authorization` header once it is written onto a Request and drops it.
+// openapi-fetch builds the outgoing `Request` *before* running middleware,
+// so writing to `params.header` at this point has no effect. The token has to
+// go onto the Request itself, which is the object that is handed to `fetch`.
 //
 // Requests that already carry an Authorization header are left untouched so
 // we never overwrite the access token the backend just issued (e.g. the
@@ -38,10 +37,9 @@ export const apiClient = createClient<paths>({
 // token is exchanged for a new pair before the request is sent. Concurrent
 // refreshes are de-duplicated inside the token module.
 apiClient.use({
-  onRequest: async ({ params }) => {
-    const incoming = (params.header || {}) as Record<string, string>;
-    const hasAuth = incoming.Authorization && incoming.Authorization !== "null";
-    if (hasAuth) return;
+  onRequest: async ({ request }) => {
+    const existing = request.headers.get("Authorization");
+    if (existing && existing !== "null") return;
 
     let accessToken = getAccessToken();
 
@@ -50,7 +48,7 @@ apiClient.use({
     }
 
     if (accessToken) {
-      params.header = { ...incoming, Authorization: `Bearer ${accessToken}` };
+      request.headers.set("Authorization", `Bearer ${accessToken}`);
     }
   },
 });
