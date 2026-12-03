@@ -182,7 +182,7 @@ export default function AdminServicesPage() {
   };
 
   return (
-    <RequireAuth allowedRoles="any">
+    <RequireAuth allowedRoles="ADMIN">
       <div className="page-content">
         <h1 className="page-title">Service management</h1>
 
